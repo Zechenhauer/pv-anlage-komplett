@@ -292,6 +292,36 @@
                 </div>
             </div>
 
+            <!-- NEU: Reine Erzeugungs-Diagramme (Stärkste Monate) -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+                <div class="card card-gold p-4 sm:p-5 lg:col-span-2">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+                        <div>
+                            <h3 class="text-sm sm:text-base font-semibold text-white">Reine PV-Erzeugung pro Monat (kWh)</h3>
+                            <p class="text-[11px] text-slate-400">Stärkste Monate in Gold hervorgehoben &bull; gestrichelte Linie = Durchschnitt</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                            <span id="badgeBestMonth" class="px-2.5 py-1 rounded-full bg-gold/15 border border-gold/40 text-gold-light font-medium">Top: –</span>
+                            <span id="badgeWorstMonth" class="px-2.5 py-1 rounded-full bg-bgbase border border-borderdark text-slate-300">Min: –</span>
+                        </div>
+                    </div>
+                    <div class="relative h-72 w-full">
+                        <canvas id="chartProductionOnly"></canvas>
+                    </div>
+                </div>
+
+                <div class="card p-4 sm:p-5 flex flex-col">
+                    <div class="mb-3">
+                        <h3 class="text-sm sm:text-base font-semibold text-white">Top 10 Erzeugungsmonate</h3>
+                        <p class="text-[11px] text-slate-400">Ranking nach höchster kWh-Erzeugung</p>
+                    </div>
+                    <div class="relative h-44 w-full mb-3">
+                        <canvas id="chartTopProduction"></canvas>
+                    </div>
+                    <div id="topProductionList" class="space-y-1.5 text-xs overflow-y-auto max-h-36 pr-1"></div>
+                </div>
+            </div>
+
             <!-- Diagramme -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
                 <!-- 1. Gestapelter Monatsverlauf Erzeugung -->
@@ -1121,6 +1151,97 @@ create policy "Allow all for anon" on public.pv_monatsdaten for all using (true)
             const gridStyle = { color: 'rgba(148, 163, 184, 0.1)' };
             const tickStyle = { color: '#94a3b8', font: { size: 11 } };
             const legendStyle = { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } };
+
+            // NEU: Reine Erzeugung + Top 10 stärkste Monate
+            const activeProd = filtered.filter(e => (Number(e.production) || 0) > 0);
+            const avgProd = activeProd.length > 0 ? production / activeProd.length : 0;
+            const sortedByProd = [...activeProd].sort((a, b) => (Number(b.production) || 0) - (Number(a.production) || 0));
+            const top10 = sortedByProd.slice(0, 10);
+            const topSet = new Set(top10.map(r => r.month));
+            const best = sortedByProd[0];
+            const worst = sortedByProd[sortedByProd.length - 1];
+
+            document.getElementById('badgeBestMonth').textContent = best
+                ? `Top: ${best.month} (${fmtInt(best.production)} kWh)`
+                : 'Top: –';
+            document.getElementById('badgeWorstMonth').textContent = worst
+                ? `Min: ${worst.month} (${fmtInt(worst.production)} kWh)`
+                : 'Min: –';
+
+            destroyChart('prodOnly');
+            const prodColors = filtered.map(e => {
+                const val = Number(e.production) || 0;
+                if (best && e.month === best.month) return '#facc15';
+                if (topSet.has(e.month)) return '#d4af37';
+                return val >= avgProd ? 'rgba(212, 175, 55, 0.45)' : 'rgba(100, 116, 139, 0.45)';
+            });
+
+            charts.prodOnly = new Chart(document.getElementById('chartProductionOnly'), {
+                type: 'bar',
+                data: {
+                    labels: filtered.map(e => e.month),
+                    datasets: [
+                        {
+                            type: 'bar',
+                            label: 'Erzeugung (kWh)',
+                            data: filtered.map(e => e.production),
+                            backgroundColor: prodColors,
+                            borderRadius: 4
+                        },
+                        {
+                            type: 'line',
+                            label: `Schnitt (${fmtInt(avgProd)} kWh)`,
+                            data: filtered.map(() => +avgProd.toFixed(2)),
+                            borderColor: '#22c55e',
+                            borderWidth: 2,
+                            borderDash: [6, 5],
+                            pointRadius: 0,
+                            fill: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: legendStyle },
+                    scales: {
+                        x: { ticks: tickStyle, grid: { display: false } },
+                        y: { ticks: tickStyle, grid: gridStyle }
+                    }
+                }
+            });
+
+            destroyChart('topProd');
+            charts.topProd = new Chart(document.getElementById('chartTopProduction'), {
+                type: 'bar',
+                data: {
+                    labels: top10.map(e => e.month),
+                    datasets: [{
+                        label: 'Erzeugung (kWh)',
+                        data: top10.map(e => e.production),
+                        backgroundColor: top10.map((_, i) => i === 0 ? '#facc15' : (i < 3 ? '#d4af37' : 'rgba(212, 175, 55, 0.55)')),
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: tickStyle, grid: gridStyle },
+                        y: { ticks: tickStyle, grid: { display: false } }
+                    }
+                }
+            });
+
+            document.getElementById('topProductionList').innerHTML = top10.map((r, i) => `
+                <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-bgbase/80 border border-borderdark/70">
+                    <span class="font-medium ${i === 0 ? 'text-yellow-300' : 'text-slate-200'}">#${i + 1} ${r.month}</span>
+                    <span class="font-semibold text-gold-light">${fmtNum(r.production)} kWh</span>
+                </div>
+            `).join('') || '<div class="text-slate-500">Keine Daten vorhanden.</div>';
 
             // 1. Gestapeltes Balkendiagramm: Erzeugung (Eigenverbrauch vs. Einspeisung)
             destroyChart('prodStack');
