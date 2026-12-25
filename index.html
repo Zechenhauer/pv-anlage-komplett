@@ -1,0 +1,1587 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f1115">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="PV-Anlage Home">
+    <title>PV-Anlage Home – Energie & Ertrag</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js für Statistiken -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <!-- SheetJS für direkten Excel (.xlsx / .csv) Import -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- Supabase JS Client v2 -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    colors: {
+                        bgbase: '#0f1115',
+                        bgsurface: '#161920',
+                        bgcard: '#1c202a',
+                        borderdark: '#2a303c',
+                        gold: {
+                            DEFAULT: '#d4af37',
+                            light: '#e5c76b',
+                            dark: '#b08e26',
+                            muted: 'rgba(212, 175, 55, 0.14)',
+                        },
+                        ok: '#22c55e',
+                        bad: '#ef4444',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #0f1115;
+            color: #f1f5f9;
+            font-family: 'Inter', system-ui, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Dezente Scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #161920; }
+        ::-webkit-scrollbar-thumb { background: #2a303c; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #d4af37; }
+
+        /* Karten */
+        .card {
+            background-color: #1c202a;
+            border: 1px solid #2a303c;
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px -12px rgba(0, 0, 0, 0.65);
+        }
+        .card-gold {
+            border-color: rgba(212, 175, 55, 0.45);
+            box-shadow: 0 0 28px -12px rgba(212, 175, 55, 0.35);
+        }
+
+        /* Tabs */
+        .nav-btn.active {
+            background-color: rgba(212, 175, 55, 0.15);
+            color: #e5c76b;
+            border-color: rgba(212, 175, 55, 0.5);
+        }
+
+        /* Inputs */
+        .input-dark {
+            background-color: #0f1115;
+            border: 1px solid #2a303c;
+            color: #f8fafc;
+            border-radius: 0.65rem;
+            padding: 0.6rem 0.85rem;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            width: 100%;
+        }
+        .input-dark:focus {
+            outline: none;
+            border-color: #d4af37;
+            box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.16);
+        }
+        .input-dark[readonly] {
+            opacity: 0.82;
+            background-color: #14171f;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade { animation: fadeIn 0.22s ease-out forwards; }
+
+        @keyframes pulseDot {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+        .pulse-dot { animation: pulseDot 1.2s infinite; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Toast Benachrichtigung -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 hidden">
+        <div id="toastInner" class="flex items-center gap-3 px-4 py-3 rounded-xl border shadow-2xl bg-bgcard border-gold/50 text-sm font-medium text-slate-100">
+            <span id="toastIcon">✓</span>
+            <span id="toastText">Gespeichert</span>
+        </div>
+    </div>
+
+    <!-- Header / Navigation -->
+    <header class="sticky top-0 z-30 backdrop-blur-md bg-bgsurface/90 border-b border-borderdark">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col gap-3">
+            <!-- Obere Zeile: Brand + Cloud Badge + Neu Button -->
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-gold to-gold-dark flex items-center justify-center shadow-lg shadow-gold/20 shrink-0">
+                        <svg class="w-6 h-6 text-bgbase" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="4"></circle>
+                            <path d="M12 2v2"></path><path d="M12 20v2"></path>
+                            <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+                            <path d="M2 12h2"></path><path d="M20 12h2"></path>
+                            <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+                        </svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h1 class="text-base sm:text-xl font-bold tracking-tight text-white truncate">
+                            PV-Anlage <span class="text-gold">Home</span>
+                        </h1>
+                        <p class="text-[11px] sm:text-xs text-slate-400 truncate">
+                            Einspeisung: <span id="headerFeedIn" class="text-ok font-medium">0,076 €</span>/kWh &bull;
+                            Bezug: <span id="headerGridPrice" class="text-bad font-medium">0,260 €</span>/kWh
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Rechts: Cloud-Status-Badge & Neu-Button -->
+                <div class="flex items-center gap-2 shrink-0">
+                    <button onclick="switchTab('settings')" id="cloudBadge" title="Cloud-Synchronisation konfigurieren"
+                        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border border-borderdark bg-bgbase text-slate-300 hover:border-gold/50 transition">
+                        <span id="cloudDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                        <span id="cloudBadgeText">Lokal</span>
+                    </button>
+                    <button onclick="openEntryModal()" class="px-3 sm:px-4 py-2 rounded-xl bg-gold hover:bg-gold-light text-bgbase font-semibold text-xs sm:text-sm shadow-lg shadow-gold/20 transition flex items-center gap-1.5">
+                        <span>＋</span> <span class="hidden sm:inline">Neuer Monat</span><span class="sm:hidden">Neu</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tabs -->
+            <nav class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button data-tab="dashboard" class="nav-btn active whitespace-nowrap px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:bg-bgcard transition">
+                    📊 Dashboard
+                </button>
+                <button data-tab="entries" class="nav-btn whitespace-nowrap px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:bg-bgcard transition">
+                    📝 Monatsdaten &amp; Eingabe
+                </button>
+                <button data-tab="yearly" class="nav-btn whitespace-nowrap px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:bg-bgcard transition">
+                    📅 Jahres-Übersicht
+                </button>
+                <button data-tab="settings" class="nav-btn whitespace-nowrap px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border border-transparent text-slate-300 hover:bg-bgcard transition">
+                    ⚙️ Einstellungen, Import &amp; Cloud
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Hauptinhalt -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+        <!-- Hinweis-Banner bei Beispieldaten -->
+        <div id="sampleNotice" class="hidden card border-gold/40 bg-gold-muted px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 animate-fade">
+            <div class="text-xs sm:text-sm text-slate-200">
+                <span class="font-semibold text-gold">Hinweis:</span> Aktuell sind Beispieldaten geladen. Importiere deine Excel-Datei (<code class="text-gold-light">.xlsx</code>) oder verbinde dein Supabase-Projekt unter <strong>Einstellungen, Import &amp; Cloud</strong>.
+            </div>
+            <button onclick="switchTab('settings')" class="shrink-0 px-3 py-1.5 rounded-lg bg-gold text-bgbase font-semibold text-xs hover:bg-gold-light transition">
+                Einrichten
+            </button>
+        </div>
+
+        <!-- TAB 1: DASHBOARD -->
+        <section id="tab-dashboard" class="space-y-6 animate-fade">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-bold text-white">Statistik &amp; Auswertung</h2>
+                    <p class="text-xs sm:text-sm text-slate-400">Erzeugung, Autarkie, Deckung und finanzielle Bilanz</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label for="dashboardYearFilter" class="text-xs font-medium text-slate-400">Jahr:</label>
+                    <select id="dashboardYearFilter" class="input-dark w-auto text-sm py-2 px-3">
+                        <option value="ALL">Alle Jahre</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- KPI-Kacheln -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div class="card p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-medium text-slate-400">Gesamt-Erzeugung</span>
+                        <span class="text-gold">☀️</span>
+                    </div>
+                    <div id="kpi-production" class="text-lg sm:text-2xl font-bold text-white">0,00 kWh</div>
+                    <div id="kpi-months" class="text-[11px] text-slate-500 mt-1">0 Monate erfasst</div>
+                </div>
+
+                <div class="card p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-medium text-slate-400">Eigenverbrauch &amp; Quote</span>
+                        <span class="text-gold">🏠</span>
+                    </div>
+                    <div id="kpi-selfuse-pct" class="text-lg sm:text-2xl font-bold text-gold-light">0,0 %</div>
+                    <div id="kpi-selfuse-kwh" class="text-[11px] text-slate-400 mt-1">0 kWh eigenverbraucht</div>
+                </div>
+
+                <div class="card p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-medium text-slate-400">Autarkiegrad</span>
+                        <span class="text-ok">🔋</span>
+                    </div>
+                    <div id="kpi-autarky" class="text-lg sm:text-2xl font-bold text-ok">0,0 %</div>
+                    <div class="w-full h-1.5 bg-bgbase rounded-full mt-2 overflow-hidden">
+                        <div id="bar-autarky" class="h-full bg-ok rounded-full transition-all duration-500" style="width:0%"></div>
+                    </div>
+                </div>
+
+                <div class="card card-gold p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-medium text-gold-light">Netto-Vorteil</span>
+                        <span class="text-gold">⚖️</span>
+                    </div>
+                    <div id="kpi-net" class="text-lg sm:text-2xl font-bold text-ok">0,00 €</div>
+                    <div class="text-[11px] text-slate-400 mt-1">Ersparnis + Vergütung − Bezug</div>
+                </div>
+
+                <div class="card p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-medium text-slate-400">Eingesparte Stromkosten</span>
+                        <span class="text-ok font-bold">+</span>
+                    </div>
+                    <div id="kpi-saved" class="text-lg sm:text-xl font-bold text-ok">0,00 €</div>
+                    <div class="text-[11px] text-slate-500 mt-1">Direkt + Batterie</div>
+                </div>
+
+                <div class="card p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-medium text-slate-400">Einspeisevergütung</span>
+                        <span class="text-ok font-bold">+</span>
+                    </div>
+                    <div id="kpi-earned" class="text-lg sm:text-xl font-bold text-emerald-300">0,00 €</div>
+                    <div id="kpi-feedin-kwh" class="text-[11px] text-slate-500 mt-1">0 kWh eingespeist</div>
+                </div>
+
+                <div class="card p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-medium text-slate-400">Bezugskosten</span>
+                        <span class="text-bad font-bold">−</span>
+                    </div>
+                    <div id="kpi-gridcost" class="text-lg sm:text-xl font-bold text-bad">0,00 €</div>
+                    <div id="kpi-grid-kwh" class="text-[11px] text-slate-500 mt-1">0 kWh Netzbezug</div>
+                </div>
+
+                <div class="card p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-medium text-slate-400">Hausverbrauch</span>
+                        <span class="text-sky-400">⚡</span>
+                    </div>
+                    <div id="kpi-house" class="text-lg sm:text-xl font-bold text-white">0,00 kWh</div>
+                    <div id="kpi-battery-kwh" class="text-[11px] text-slate-500 mt-1">davon 0 kWh Batterie</div>
+                </div>
+            </div>
+
+            <!-- Diagramme -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+                <!-- 1. Gestapelter Monatsverlauf Erzeugung -->
+                <div class="card p-4 sm:p-5">
+                    <div class="mb-3">
+                        <h3 class="text-sm sm:text-base font-semibold text-white">Monatsverlauf Erzeugung (gestapelt)</h3>
+                        <p class="text-[11px] text-slate-400">Eigenverbrauch vs. Einspeisung (kWh)</p>
+                    </div>
+                    <div class="relative h-72 w-full">
+                        <canvas id="chartProductionStack"></canvas>
+                    </div>
+                </div>
+
+                <!-- 2. Hausverbrauch-Deckung -->
+                <div class="card p-4 sm:p-5">
+                    <div class="mb-3">
+                        <h3 class="text-sm sm:text-base font-semibold text-white">Hausverbrauch-Deckung</h3>
+                        <p class="text-[11px] text-slate-400">Aus PV vs. Aus Batterie vs. Netzbezug (kWh)</p>
+                    </div>
+                    <div class="relative h-72 w-full">
+                        <canvas id="chartCoverage"></canvas>
+                    </div>
+                </div>
+
+                <!-- 3. Jahresvergleich Energie -->
+                <div class="card p-4 sm:p-5">
+                    <div class="mb-3">
+                        <h3 class="text-sm sm:text-base font-semibold text-white">Jahresvergleich Energie (kWh)</h3>
+                        <p class="text-[11px] text-slate-400">Erzeugung vs. Hausverbrauch vs. Netzbezug</p>
+                    </div>
+                    <div class="relative h-72 w-full">
+                        <canvas id="chartYearlyEnergy"></canvas>
+                    </div>
+                </div>
+
+                <!-- 4. Finanzielles Balkendiagramm -->
+                <div class="card p-4 sm:p-5">
+                    <div class="mb-3">
+                        <h3 class="text-sm sm:text-base font-semibold text-white">Finanzielle Übersicht pro Jahr (€)</h3>
+                        <p class="text-[11px] text-slate-400">Eingesparte Kosten vs. Einspeisevergütung vs. Bezugskosten</p>
+                    </div>
+                    <div class="relative h-72 w-full">
+                        <canvas id="chartFinance"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: MONATSDATEN & EINGABE -->
+        <section id="tab-entries" class="hidden space-y-5 animate-fade">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h2 class="text-xl sm:text-2xl font-bold text-white">Monatsdaten &amp; Eingabe</h2>
+                    <p class="text-xs sm:text-sm text-slate-400">Klicke auf eine Zeile zum Bearbeiten oder lege einen neuen Monat an</p>
+                </div>
+                <button onclick="openEntryModal()" class="px-4 py-2.5 rounded-xl bg-gold hover:bg-gold-light text-bgbase font-semibold text-sm shadow-lg shadow-gold/20 transition self-start sm:self-auto">
+                    ＋ Neuen Monat anlegen
+                </button>
+            </div>
+
+            <!-- Filter & Suche -->
+            <div class="card p-4 flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
+                <div class="flex flex-wrap items-center gap-2">
+                    <select id="entriesYearFilter" class="input-dark w-auto text-sm py-2">
+                        <option value="ALL">Alle Jahre</option>
+                    </select>
+                    <select id="entriesSort" class="input-dark w-auto text-sm py-2">
+                        <option value="desc">Neueste zuerst</option>
+                        <option value="asc">Älteste zuerst</option>
+                    </select>
+                </div>
+                <input id="entriesSearch" type="text" placeholder="Monat suchen (z. B. 2025-06)..." class="input-dark sm:w-64 text-sm py-2">
+            </div>
+
+            <!-- Tabelle -->
+            <div class="card overflow-hidden">
+                <div class="table-wrap">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="bg-bgsurface border-b border-borderdark text-slate-400 uppercase text-[11px] tracking-wider">
+                                <th class="py-3.5 px-4 font-semibold">Monat</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Erzeugung</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Eigenverbr.</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Einspeisung</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Hausverbr.</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Netzbezug</th>
+                                <th class="py-3.5 px-3 text-right font-semibold text-bad">Bezug €</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Aus PV</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Batterie</th>
+                                <th class="py-3.5 px-3 text-right font-semibold text-ok">Erspart €</th>
+                                <th class="py-3.5 px-3 text-right font-semibold text-emerald-300">Verdient €</th>
+                                <th class="py-3.5 px-4 text-center font-semibold">Aktion</th>
+                            </tr>
+                        </thead>
+                        <tbody id="entriesTableBody" class="divide-y divide-borderdark/80">
+                            <!-- Dynamisch -->
+                        </tbody>
+                    </table>
+                </div>
+                <div id="entriesEmpty" class="hidden py-12 text-center text-slate-400 text-sm">
+                    Keine Einträge für diesen Filter gefunden.
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: JAHRES-ÜBERSICHT -->
+        <section id="tab-yearly" class="hidden space-y-5 animate-fade">
+            <div>
+                <h2 class="text-xl sm:text-2xl font-bold text-white">Jahres-Übersicht</h2>
+                <p class="text-xs sm:text-sm text-slate-400">Automatische Summen analog zum Excel-Blatt „Jahres-Übersicht“ inklusive Gesamtergebnis</p>
+            </div>
+
+            <div class="card overflow-hidden">
+                <div class="table-wrap">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="bg-bgsurface border-b border-borderdark text-slate-400 uppercase text-[11px] tracking-wider">
+                                <th class="py-3.5 px-4 font-semibold">Jahr</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Erzeugung (kWh)</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Eigenverbr. (kWh)</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">EV-Quote</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Einspeisung (kWh)</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Hausverbr. (kWh)</th>
+                                <th class="py-3.5 px-3 text-right font-semibold">Netzbezug (kWh)</th>
+                                <th class="py-3.5 px-3 text-right font-semibold text-gold-light">Autarkie</th>
+                                <th class="py-3.5 px-3 text-right font-semibold text-ok">Erspart (€)</th>
+                                <th class="py-3.5 px-3 text-right font-semibold text-emerald-300">Verdient (€)</th>
+                                <th class="py-3.5 px-3 text-right font-semibold text-bad">Bezug (€)</th>
+                                <th class="py-3.5 px-4 text-right font-semibold text-white">Netto (€)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="yearlyTableBody" class="divide-y divide-borderdark/80">
+                            <!-- Dynamisch -->
+                        </tbody>
+                        <tfoot id="yearlyTableFoot" class="bg-gold-muted border-t-2 border-gold/50 font-bold text-white">
+                            <!-- Gesamtergebnis -->
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 4: EINSTELLUNGEN, IMPORT & CLOUD -->
+        <section id="tab-settings" class="hidden space-y-6 animate-fade">
+            <div>
+                <h2 class="text-xl sm:text-2xl font-bold text-white">Einstellungen, Import &amp; Cloud</h2>
+                <p class="text-xs sm:text-sm text-slate-400">Strompreise, Supabase Cloud-Synchronisation, Excel-Import &amp; JSON-Backup</p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <!-- Supabase Cloud-Synchronisation -->
+                <div class="card card-gold p-5 space-y-4 lg:col-span-2">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <span class="text-xl">☁️</span>
+                            <div>
+                                <h3 class="text-base font-semibold text-white">Supabase Cloud-Synchronisation</h3>
+                                <p class="text-xs text-slate-400">Synchronisiere deine PV-Daten automatisch zwischen Mac und Smartphone</p>
+                            </div>
+                        </div>
+                        <span id="settingsCloudStatus" class="text-xs font-medium px-3 py-1 rounded-full bg-bgbase border border-borderdark text-slate-300 self-start sm:self-auto">
+                            Nicht verbunden (Lokal)
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1.5">Supabase Project URL</label>
+                            <input id="sbUrl" type="url" class="input-dark text-sm" placeholder="https://dein-projekt.supabase.co">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1.5">Supabase Anon Key</label>
+                            <input id="sbKey" type="password" class="input-dark text-sm" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...">
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <input id="sbAutoSync" type="checkbox" class="w-4 h-4 accent-gold rounded">
+                        <label for="sbAutoSync" class="text-xs sm:text-sm text-slate-200 cursor-pointer">Auto-Sync beim Speichern, Löschen &amp; App-Start aktivieren</label>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2.5 pt-1">
+                        <button onclick="testAndSaveSupabase()" class="px-4 py-2.5 rounded-xl bg-gold hover:bg-gold-light text-bgbase font-semibold text-xs sm:text-sm transition">
+                            Verbindung testen &amp; Speichern
+                        </button>
+                        <button onclick="pushAllToSupabase()" class="px-4 py-2.5 rounded-xl bg-bgsurface hover:bg-borderdark text-ok border border-ok/40 font-medium text-xs sm:text-sm transition">
+                            ↑ Daten in Cloud hochladen (Push)
+                        </button>
+                        <button onclick="pullFromSupabase()" class="px-4 py-2.5 rounded-xl bg-bgsurface hover:bg-borderdark text-sky-400 border border-sky-500/40 font-medium text-xs sm:text-sm transition">
+                            ↓ Daten aus Cloud laden (Pull)
+                        </button>
+                    </div>
+
+                    <!-- Aufklappbares SQL-Snippet -->
+                    <details class="rounded-xl border border-borderdark bg-bgbase p-3.5 group">
+                        <summary class="cursor-pointer text-xs sm:text-sm font-medium text-gold-light flex items-center justify-between select-none">
+                            <span>SQL-Snippet für Supabase Tabelle <code class="text-white">pv_monatsdaten</code> anzeigen</span>
+                            <span class="text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+                        </summary>
+                        <div class="mt-3 space-y-2">
+                            <p class="text-[11px] text-slate-400">
+                                Kopiere diesen SQL-Code in deinen Supabase <strong>SQL Editor</strong> und führe ihn einmalig aus.
+                                <strong class="text-amber-300">RLS-Hinweis:</strong> Die Policy erlaubt anonymen Zugriff für den einfachen Start auf Mac &amp; Android. Wenn die App öffentlich erreichbar ist, kannst du später Supabase Auth ergänzen.
+                            </p>
+                            <div class="relative">
+                                <pre id="sqlSnippet" class="text-[11px] sm:text-xs bg-bgsurface border border-borderdark rounded-lg p-3 overflow-x-auto text-emerald-300 font-mono leading-relaxed">create table if not exists public.pv_monatsdaten (
+  monat text primary key,
+  erzeugung numeric default 0,
+  eigenverbrauch numeric default 0,
+  einspeisung numeric default 0,
+  hausverbrauch numeric default 0,
+  netzbezug numeric default 0,
+  bezugskosten numeric default 0,
+  aus_pv numeric default 0,
+  aus_batterie numeric default 0,
+  eingesparte_kosten numeric default 0,
+  verdientes_geld numeric default 0,
+  updated_at timestamptz default now()
+);
+alter table public.pv_monatsdaten enable row level security;
+create policy "Allow all for anon" on public.pv_monatsdaten for all using (true) with check (true);</pre>
+                                <button onclick="copySqlSnippet()" class="absolute top-2 right-2 px-2.5 py-1 rounded-md bg-bgcard hover:bg-gold hover:text-bgbase text-[11px] font-medium border border-borderdark transition">
+                                    Kopieren
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+                </div>
+
+                <!-- Strompreise -->
+                <div class="card p-5 space-y-4">
+                    <div class="flex items-center gap-2">
+                        <span class="text-gold text-lg">💶</span>
+                        <h3 class="text-base font-semibold text-white">Standard-Strompreise</h3>
+                    </div>
+                    <p class="text-xs text-slate-400">Werden für alle Live-Berechnungen bei neuen oder bearbeiteten Monatswerten verwendet.</p>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1.5">Netzbezugspreis (€/kWh)</label>
+                            <input id="settingGridPrice" type="number" step="0.001" min="0" class="input-dark" value="0.26">
+                            <span class="text-[11px] text-slate-500 mt-1 block">Standard: 0,260 €/kWh</span>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1.5">Einspeisevergütung (€/kWh)</label>
+                            <input id="settingFeedIn" type="number" step="0.001" min="0" class="input-dark" value="0.076">
+                            <span class="text-[11px] text-slate-500 mt-1 block">Standard: 0,076 €/kWh</span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <input id="settingRecalcAll" type="checkbox" class="w-4 h-4 accent-gold rounded">
+                        <label for="settingRecalcAll" class="text-xs text-slate-300">Bestehende Monate mit diesen Preisen neu berechnen</label>
+                    </div>
+
+                    <button onclick="saveSettings()" class="px-5 py-2.5 rounded-xl bg-gold hover:bg-gold-light text-bgbase font-semibold text-sm transition">
+                        Preise speichern
+                    </button>
+                </div>
+
+                <!-- Excel Import -->
+                <div class="card p-5 space-y-4">
+                    <div class="flex items-center gap-2">
+                        <span class="text-ok text-lg">📥</span>
+                        <h3 class="text-base font-semibold text-white">Excel-Import (.xlsx)</h3>
+                    </div>
+                    <p class="text-xs text-slate-400">
+                        Lädt das Blatt <strong>„Eingaben“</strong> deiner Excel-Datei automatisch ein und mappt alle PV-Spalten.
+                    </p>
+                    <label class="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-borderdark hover:border-gold rounded-xl cursor-pointer bg-bgbase transition">
+                        <div class="text-center px-3">
+                            <span class="text-2xl block mb-1">📄</span>
+                            <p class="text-xs sm:text-sm text-slate-300 font-medium">Excel (.xlsx), CSV oder JSON auswählen</p>
+                        </div>
+                        <input id="fileImportInput" type="file" accept=".xlsx,.xls,.csv,.json" class="hidden" onchange="handleFileImport(event)">
+                    </label>
+                </div>
+
+                <!-- Backup Export -->
+                <div class="card p-5 space-y-4">
+                    <div class="flex items-center gap-2">
+                        <span class="text-sky-400 text-lg">📤</span>
+                        <h3 class="text-base font-semibold text-white">JSON-Backup &amp; CSV-Export</h3>
+                    </div>
+                    <p class="text-xs text-slate-400">Exportiere deine Daten als JSON-Sicherung oder als CSV-Tabelle für Excel.</p>
+                    <div class="flex flex-wrap gap-3">
+                        <button onclick="exportJSON()" class="px-4 py-2.5 rounded-xl bg-bgsurface hover:bg-borderdark text-white border border-borderdark text-sm font-medium transition">
+                            JSON-Backup laden
+                        </button>
+                        <button onclick="exportCSV()" class="px-4 py-2.5 rounded-xl bg-bgsurface hover:bg-borderdark text-white border border-borderdark text-sm font-medium transition">
+                            CSV exportieren
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Daten löschen / zurücksetzen -->
+                <div class="card p-5 space-y-4 border-bad/25">
+                    <div class="flex items-center gap-2">
+                        <span class="text-bad text-lg">🗑️</span>
+                        <h3 class="text-base font-semibold text-white">Lokale Daten verwalten</h3>
+                    </div>
+                    <p class="text-xs text-slate-400">Beispieldaten erneut laden oder alle lokalen Einträge entfernen (Cloud bleibt unberührt).</p>
+                    <div class="flex flex-wrap gap-3">
+                        <button onclick="resetToSampleData()" class="px-4 py-2.5 rounded-xl bg-bgsurface hover:bg-borderdark text-amber-300 border border-amber-500/30 text-sm font-medium transition">
+                            Beispieldaten laden
+                        </button>
+                        <button onclick="clearAllLocalData()" class="px-4 py-2.5 rounded-xl bg-red-950/60 hover:bg-red-900/70 text-red-300 border border-bad/40 text-sm font-medium transition">
+                            Alle lokalen Daten löschen
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-borderdark py-5 px-4 text-center text-xs text-slate-500">
+        <span class="font-medium text-slate-400">PV-Anlage Home</span> &bull; GitHub Pages Ready &bull; Optional mit Supabase Cloud-Sync
+    </footer>
+
+    <!-- Modal: Monat hinzufügen / bearbeiten -->
+    <div id="entryModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="card w-full max-w-2xl max-h-[92vh] overflow-y-auto p-5 sm:p-6 animate-fade">
+            <div class="flex items-center justify-between mb-4 pb-3 border-b border-borderdark">
+                <h3 id="modalTitle" class="text-lg font-bold text-white">Neuen Monat anlegen</h3>
+                <button onclick="closeEntryModal()" class="w-8 h-8 rounded-lg bg-bgsurface hover:bg-borderdark text-slate-300 flex items-center justify-center">✕</button>
+            </div>
+
+            <form id="entryForm" onsubmit="saveEntry(event)" class="space-y-4">
+                <input type="hidden" id="editOriginalMonth" value="">
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Monat (YYYY-MM) *</label>
+                        <input id="inpMonth" type="month" required class="input-dark">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gold-light mb-1">Erzeugung (kWh) *</label>
+                        <input id="inpProduction" type="number" step="0.01" min="0" required class="input-dark" placeholder="z. B. 650,50">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-ok mb-1">Eigenverbrauch (kWh)</label>
+                        <input id="inpSelfUse" type="number" step="0.01" min="0" class="input-dark" placeholder="z. B. 420,00">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-emerald-300 mb-1">Einspeisung (kWh)</label>
+                        <input id="inpFeedIn" type="number" step="0.01" min="0" class="input-dark" placeholder="z. B. 230,50">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-sky-300 mb-1">Hausverbrauch (kWh)</label>
+                        <input id="inpHouse" type="number" step="0.01" min="0" class="input-dark" placeholder="z. B. 480,00">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-bad mb-1">Netzbezug (kWh)</label>
+                        <input id="inpGrid" type="number" step="0.01" min="0" class="input-dark" placeholder="z. B. 60,00">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Aus PV (kWh)</label>
+                        <input id="inpFromPV" type="number" step="0.01" min="0" class="input-dark" placeholder="z. B. 250,00">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Aus Batterie (kWh)</label>
+                        <input id="inpFromBattery" type="number" step="0.01" min="0" class="input-dark" placeholder="z. B. 170,00">
+                    </div>
+                </div>
+
+                <!-- Live berechnete Kosten & Erträge -->
+                <div class="rounded-xl bg-bgbase border border-borderdark p-4 space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <span class="text-xs font-semibold text-gold uppercase tracking-wider">Berechnete Werte (€)</span>
+                        <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                            <input id="inpAutoCalc" type="checkbox" class="accent-gold w-4 h-4" checked onchange="toggleAutoCalc()">
+                            Auto-Berechnen (Ersparnis = Eigenverbrauch × Netzpreis)
+                        </label>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Bezugskosten (€)</label>
+                            <input id="inpGridCost" type="number" step="0.01" class="input-dark text-bad font-semibold" readonly>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Verdientes Geld (€)</label>
+                            <input id="inpEarned" type="number" step="0.01" class="input-dark text-emerald-300 font-semibold" readonly>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-400 mb-1">Eingesparte Stromkosten (€)</label>
+                            <input id="inpSaved" type="number" step="0.01" class="input-dark text-ok font-semibold" readonly>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-3 pt-2">
+                    <button type="button" onclick="closeEntryModal()" class="px-4 py-2.5 rounded-xl bg-bgsurface hover:bg-borderdark text-slate-300 text-sm font-medium transition">
+                        Abbrechen
+                    </button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-gold hover:bg-gold-light text-bgbase font-semibold text-sm shadow-lg shadow-gold/20 transition">
+                        Speichern
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // STORAGE KEYS & STATE
+        // ============================================================
+        const SUPABASE_URL = 'https://lhusylpjnujlqomougmg.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_yXEueWILvAq-Vm2VfTuYyg_BIQeE1KK';
+
+        const STORAGE_KEY_DATA = 'pv_home_data_v2';
+        const STORAGE_KEY_SETTINGS = 'pv_home_settings_v2';
+        const STORAGE_KEY_SUPABASE = 'pv_home_supabase_v2';
+        const STORAGE_KEY_ISSAMPLE = 'pv_home_is_sample_v2';
+
+        const DEFAULT_SETTINGS = {
+            gridPrice: 0.26,
+            feedInTariff: 0.076
+        };
+
+        let settings = { ...DEFAULT_SETTINGS };
+        let sbConfig = { url: SUPABASE_URL, key: SUPABASE_ANON_KEY, autoSync: true };
+        let sbClient = null;
+        let entries = [];
+        let charts = {};
+
+        // Formatierer
+        const fmtNum = (n) => Number(n || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const fmtInt = (n) => Number(n || 0).toLocaleString('de-DE', { maximumFractionDigits: 0 });
+        const fmtEur = (n) => Number(n || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+        const fmtPct = (n) => Number(n || 0).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+
+        // Mapping Lokal <-> Supabase
+        function toSupabaseRow(e) {
+            return {
+                monat: e.month,
+                erzeugung: Number(e.production) || 0,
+                eigenverbrauch: Number(e.selfUse) || 0,
+                einspeisung: Number(e.feedIn) || 0,
+                hausverbrauch: Number(e.house) || 0,
+                netzbezug: Number(e.grid) || 0,
+                aus_pv: Number(e.fromPV) || 0,
+                aus_batterie: Number(e.fromBattery) || 0,
+                eingesparte_stromkosten: Number(e.saved) || 0,
+                verdientes_geld: Number(e.earned) || 0,
+                updated_at: new Date().toISOString()
+            };
+        }
+
+        function fromSupabaseRow(r) {
+            const grid = Number(r.netzbezug) || 0;
+            return {
+                month: r.monat,
+                production: Number(r.erzeugung) || 0,
+                selfUse: Number(r.eigenverbrauch) || 0,
+                feedIn: Number(r.einspeisung) || 0,
+                house: Number(r.hausverbrauch) || 0,
+                grid,
+                gridCost: +(grid * settings.gridPrice).toFixed(2),
+                fromPV: Number(r.aus_pv) || 0,
+                fromBattery: Number(r.aus_batterie) || 0,
+                saved: Number(r.eingesparte_stromkosten) || 0,
+                earned: Number(r.verdientes_geld) || 0
+            };
+        }
+
+        // Realistische Beispieldaten (2022–2026)
+        function generateSampleData() {
+            const months = [];
+            const pvProfile = [0.28, 0.45, 0.85, 1.15, 1.42, 1.55, 1.52, 1.32, 0.96, 0.62, 0.34, 0.22];
+            const houseProfile = [1.22, 1.12, 1.05, 0.95, 0.88, 0.85, 0.86, 0.90, 0.96, 1.05, 1.18, 1.28];
+            for (let y = 2022; y <= 2026; y++) {
+                const mStart = (y === 2022) ? 5 : 1;
+                const mEnd = (y === 2026) ? 11 : 12;
+                for (let m = mStart; m <= mEnd; m++) {
+                    const monthStr = `${y}-${String(m).padStart(2, '0')}`;
+                    const jitter = 0.93 + ((y * 7 + m * 13) % 15) / 100;
+                    const production = +(580 * pvProfile[m - 1] * jitter).toFixed(2);
+                    const house = +(460 * houseProfile[m - 1] * (0.95 + ((y + m) % 10) / 100)).toFixed(2);
+                    const selfUse = +Math.min(production * (m >= 4 && m <= 9 ? 0.62 : 0.84), house * 0.94).toFixed(2);
+                    const feedIn = +Math.max(0, production - selfUse).toFixed(2);
+                    const grid = +Math.max(0, house - selfUse).toFixed(2);
+                    const fromPV = +(selfUse * 0.56).toFixed(2);
+                    const fromBattery = +(selfUse - fromPV).toFixed(2);
+                    months.push({
+                        month: monthStr,
+                        production, selfUse, feedIn, house, grid, fromPV, fromBattery,
+                        saved: +(selfUse * settings.gridPrice).toFixed(2),
+                        earned: +(feedIn * settings.feedInTariff).toFixed(2),
+                        gridCost: +(grid * settings.gridPrice).toFixed(2)
+                    });
+                }
+            }
+            return months;
+        }
+
+        // ============================================================
+        // INITIALISIERUNG
+        // ============================================================
+        async function init() {
+            try {
+                const s = localStorage.getItem(STORAGE_KEY_SETTINGS);
+                if (s) settings = { ...DEFAULT_SETTINGS, ...JSON.parse(s) };
+            } catch (e) {}
+
+            try {
+                const sb = localStorage.getItem(STORAGE_KEY_SUPABASE);
+                if (sb) sbConfig = { ...sbConfig, ...JSON.parse(sb) };
+            } catch (e) {}
+
+            try {
+                const d = localStorage.getItem(STORAGE_KEY_DATA);
+                if (d) {
+                    entries = JSON.parse(d);
+                } else {
+                    entries = generateSampleData();
+                    localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(entries));
+                    localStorage.setItem(STORAGE_KEY_ISSAMPLE, 'true');
+                }
+            } catch (e) {
+                entries = generateSampleData();
+            }
+
+            if (localStorage.getItem(STORAGE_KEY_ISSAMPLE) === 'true') {
+                document.getElementById('sampleNotice').classList.remove('hidden');
+            }
+
+            // Events binden
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+            });
+            document.getElementById('dashboardYearFilter').addEventListener('change', renderDashboard);
+            document.getElementById('entriesYearFilter').addEventListener('change', renderEntriesTable);
+            document.getElementById('entriesSort').addEventListener('change', renderEntriesTable);
+            document.getElementById('entriesSearch').addEventListener('input', renderEntriesTable);
+
+            ['inpSelfUse', 'inpFeedIn', 'inpGrid'].forEach(id => {
+                document.getElementById(id).addEventListener('input', updateModalCalculations);
+            });
+
+            updateSettingsUI();
+            initSupabaseClient();
+            refreshAll();
+
+            // Auto-Pull beim Start
+            if (sbClient && sbConfig.autoSync) {
+                await pullFromSupabase(true);
+            }
+        }
+
+        // ============================================================
+        // SUPABASE LOGIK
+        // ============================================================
+        function setCloudStatus(state, label) {
+            const dot = document.getElementById('cloudDot');
+            const badgeText = document.getElementById('cloudBadgeText');
+            const settingsText = document.getElementById('settingsCloudStatus');
+
+            badgeText.textContent = label;
+            settingsText.textContent = state === 'connected' ? 'Supabase verbunden' : (state === 'syncing' ? 'Synchronisiere...' : 'Nicht verbunden (Lokal)');
+
+            dot.className = 'w-2 h-2 rounded-full';
+            if (state === 'connected') {
+                dot.classList.add('bg-ok');
+                settingsText.className = 'text-xs font-medium px-3 py-1 rounded-full bg-ok/15 border border-ok/40 text-ok self-start sm:self-auto';
+            } else if (state === 'syncing') {
+                dot.classList.add('bg-gold', 'pulse-dot');
+                settingsText.className = 'text-xs font-medium px-3 py-1 rounded-full bg-gold-muted border border-gold/40 text-gold-light self-start sm:self-auto';
+            } else {
+                dot.classList.add('bg-slate-500');
+                settingsText.className = 'text-xs font-medium px-3 py-1 rounded-full bg-bgbase border border-borderdark text-slate-300 self-start sm:self-auto';
+            }
+        }
+
+        function initSupabaseClient() {
+            if (sbConfig.url && sbConfig.key && window.supabase) {
+                try {
+                    sbClient = window.supabase.createClient(sbConfig.url, sbConfig.key);
+                    setCloudStatus('connected', 'Supabase verbunden');
+                } catch (e) {
+                    sbClient = null;
+                    setCloudStatus('local', 'Lokal');
+                }
+            } else {
+                sbClient = null;
+                setCloudStatus('local', 'Lokal');
+            }
+        }
+
+        async function testAndSaveSupabase() {
+            const url = document.getElementById('sbUrl').value.trim();
+            const key = document.getElementById('sbKey').value.trim();
+            const autoSync = document.getElementById('sbAutoSync').checked;
+
+            if (!url || !key) {
+                sbConfig = { url: '', key: '', autoSync: false };
+                localStorage.setItem(STORAGE_KEY_SUPABASE, JSON.stringify(sbConfig));
+                sbClient = null;
+                setCloudStatus('local', 'Lokal');
+                showToast('Supabase-Konfiguration geleert (Lokal-Modus)');
+                return;
+            }
+
+            setCloudStatus('syncing', 'Synchronisiere...');
+            try {
+                const testClient = window.supabase.createClient(url, key);
+                const { error } = await testClient.from('pv_monatsdaten').select('monat').limit(1);
+                if (error) throw error;
+
+                sbConfig = { url, key, autoSync };
+                sbClient = testClient;
+                localStorage.setItem(STORAGE_KEY_SUPABASE, JSON.stringify(sbConfig));
+                setCloudStatus('connected', 'Supabase verbunden');
+                showToast('Verbindung zu Supabase erfolgreich!');
+            } catch (err) {
+                setCloudStatus('local', 'Lokal');
+                showToast('Verbindung fehlgeschlagen: ' + (err.message || 'Prüfe URL/Key/Tabelle'), 'error');
+            }
+        }
+
+        async function pushAllToSupabase() {
+            if (!sbClient) {
+                showToast('Bitte zuerst Supabase verbinden', 'error');
+                return;
+            }
+            if (entries.length === 0) {
+                showToast('Keine lokalen Daten zum Hochladen vorhanden', 'error');
+                return;
+            }
+            setCloudStatus('syncing', 'Synchronisiere...');
+            try {
+                const rows = entries.map(toSupabaseRow);
+                const { error } = await sbClient.from('pv_monatsdaten').upsert(rows, { onConflict: 'monat' });
+                if (error) throw error;
+                setCloudStatus('connected', 'Supabase verbunden');
+                showToast(`${rows.length} Monate in die Cloud hochgeladen`);
+            } catch (err) {
+                setCloudStatus('connected', 'Supabase verbunden');
+                showToast('Push fehlgeschlagen: ' + err.message, 'error');
+            }
+        }
+
+        async function pullFromSupabase(silent = false) {
+            if (!sbClient) {
+                if (!silent) showToast('Bitte zuerst Supabase verbinden', 'error');
+                return;
+            }
+            setCloudStatus('syncing', 'Synchronisiere...');
+            try {
+                const { data, error } = await sbClient.from('pv_monatsdaten').select('*').order('monat', { ascending: true });
+                if (error) throw error;
+                if (data && data.length > 0) {
+                    entries = data.map(fromSupabaseRow);
+                    localStorage.setItem(STORAGE_KEY_ISSAMPLE, 'false');
+                    document.getElementById('sampleNotice').classList.add('hidden');
+                    saveToStorage();
+                    refreshAll();
+                    if (!silent) showToast(`${entries.length} Monate aus der Cloud geladen`);
+                } else if (!silent) {
+                    showToast('Cloud-Tabelle ist noch leer');
+                }
+                setCloudStatus('connected', 'Supabase verbunden');
+            } catch (err) {
+                setCloudStatus('connected', 'Supabase verbunden');
+                if (!silent) showToast('Pull fehlgeschlagen: ' + err.message, 'error');
+            }
+        }
+
+        async function upsertSingleToSupabase(record) {
+            if (!sbClient || !sbConfig.autoSync) return;
+            setCloudStatus('syncing', 'Synchronisiere...');
+            try {
+                const { error } = await sbClient.from('pv_monatsdaten').upsert(toSupabaseRow(record), { onConflict: 'monat' });
+                if (error) throw error;
+                setCloudStatus('connected', 'Supabase verbunden');
+            } catch (err) {
+                setCloudStatus('connected', 'Supabase verbunden');
+                showToast('Cloud-Sync Fehler: ' + err.message, 'error');
+            }
+        }
+
+        async function deleteSingleFromSupabase(month) {
+            if (!sbClient || !sbConfig.autoSync) return;
+            setCloudStatus('syncing', 'Synchronisiere...');
+            try {
+                const { error } = await sbClient.from('pv_monatsdaten').delete().eq('monat', month);
+                if (error) throw error;
+                setCloudStatus('connected', 'Supabase verbunden');
+            } catch (err) {
+                setCloudStatus('connected', 'Supabase verbunden');
+                showToast('Cloud-Löschfehler: ' + err.message, 'error');
+            }
+        }
+
+        function copySqlSnippet() {
+            const text = document.getElementById('sqlSnippet').innerText;
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('SQL-Snippet kopiert!');
+        }
+
+        // ============================================================
+        // UI & NAVIGATION
+        // ============================================================
+        function saveToStorage() {
+            localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(entries));
+        }
+
+        function showToast(text, type = 'success') {
+            const toast = document.getElementById('toast');
+            const inner = document.getElementById('toastInner');
+            document.getElementById('toastText').textContent = text;
+            document.getElementById('toastIcon').textContent = type === 'error' ? '⚠' : '✓';
+            inner.className = type === 'error'
+                ? 'flex items-center gap-3 px-4 py-3 rounded-xl border shadow-2xl bg-red-950 border-bad/60 text-red-100 text-sm font-medium'
+                : 'flex items-center gap-3 px-4 py-3 rounded-xl border shadow-2xl bg-bgcard border-gold/50 text-slate-100 text-sm font-medium';
+            toast.classList.remove('hidden');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
+        }
+
+        function switchTab(tabName) {
+            document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
+            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+            if (tabName === 'dashboard') setTimeout(renderDashboard, 40);
+        }
+
+        function updateSettingsUI() {
+            document.getElementById('settingGridPrice').value = settings.gridPrice;
+            document.getElementById('settingFeedIn').value = settings.feedInTariff;
+            document.getElementById('headerFeedIn').textContent = settings.feedInTariff.toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' €';
+            document.getElementById('headerGridPrice').textContent = settings.gridPrice.toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' €';
+            document.getElementById('sbUrl').value = sbConfig.url || '';
+            document.getElementById('sbKey').value = sbConfig.key || '';
+            document.getElementById('sbAutoSync').checked = !!sbConfig.autoSync;
+        }
+
+        function populateYearDropdowns() {
+            const years = [...new Set(entries.map(e => String(e.month).slice(0, 4)))].filter(y => /^\d{4}$/.test(y)).sort((a, b) => b - a);
+            const dashSel = document.getElementById('dashboardYearFilter');
+            const entSel = document.getElementById('entriesYearFilter');
+            const prevDash = dashSel.value || 'ALL';
+            const prevEnt = entSel.value || 'ALL';
+
+            dashSel.innerHTML = '<option value="ALL">Alle Jahre</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
+            entSel.innerHTML = '<option value="ALL">Alle Jahre</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
+
+            if ([...dashSel.options].some(o => o.value === prevDash)) dashSel.value = prevDash;
+            if ([...entSel.options].some(o => o.value === prevEnt)) entSel.value = prevEnt;
+        }
+
+        function refreshAll() {
+            entries.sort((a, b) => a.month.localeCompare(b.month));
+            populateYearDropdowns();
+            renderDashboard();
+            renderEntriesTable();
+            renderYearlyTable();
+        }
+
+        // ============================================================
+        // DASHBOARD & DIAGRAMME
+        // ============================================================
+        function getYearlyAggregates() {
+            const map = {};
+            entries.forEach(e => {
+                const y = String(e.month).slice(0, 4);
+                if (!map[y]) map[y] = { production: 0, selfUse: 0, feedIn: 0, house: 0, grid: 0, saved: 0, earned: 0, gridCost: 0 };
+                map[y].production += Number(e.production) || 0;
+                map[y].selfUse += Number(e.selfUse) || 0;
+                map[y].feedIn += Number(e.feedIn) || 0;
+                map[y].house += Number(e.house) || 0;
+                map[y].grid += Number(e.grid) || 0;
+                map[y].saved += Number(e.saved) || 0;
+                map[y].earned += Number(e.earned) || 0;
+                map[y].gridCost += Number(e.gridCost) || 0;
+            });
+            return map;
+        }
+
+        function destroyChart(key) {
+            if (charts[key]) { charts[key].destroy(); charts[key] = null; }
+        }
+
+        function renderDashboard() {
+            const yearFilter = document.getElementById('dashboardYearFilter').value;
+            const filtered = yearFilter === 'ALL' ? entries : entries.filter(e => e.month.startsWith(yearFilter));
+
+            const sum = (k) => filtered.reduce((acc, r) => acc + (Number(r[k]) || 0), 0);
+            const production = sum('production');
+            const selfUse = sum('selfUse');
+            const feedIn = sum('feedIn');
+            const house = sum('house');
+            const grid = sum('grid');
+            const fromBattery = sum('fromBattery');
+            const saved = sum('saved');
+            const earned = sum('earned');
+            const gridCost = sum('gridCost');
+            const net = (saved + earned) - gridCost;
+
+            const autarky = house > 0 ? Math.min(100, (selfUse / house) * 100) : 0;
+            const selfUseRate = production > 0 ? Math.min(100, (selfUse / production) * 100) : 0;
+
+            document.getElementById('kpi-production').textContent = `${fmtNum(production)} kWh`;
+            document.getElementById('kpi-months').textContent = `${filtered.length} ${filtered.length === 1 ? 'Monat' : 'Monate'} erfasst`;
+            document.getElementById('kpi-selfuse-pct').textContent = fmtPct(selfUseRate);
+            document.getElementById('kpi-selfuse-kwh').textContent = `${fmtInt(selfUse)} kWh eigenverbraucht`;
+            document.getElementById('kpi-autarky').textContent = fmtPct(autarky);
+            document.getElementById('bar-autarky').style.width = `${autarky}%`;
+
+            const netEl = document.getElementById('kpi-net');
+            netEl.textContent = fmtEur(net);
+            netEl.className = `text-lg sm:text-2xl font-bold ${net >= 0 ? 'text-ok' : 'text-bad'}`;
+
+            document.getElementById('kpi-saved').textContent = fmtEur(saved);
+            document.getElementById('kpi-earned').textContent = fmtEur(earned);
+            document.getElementById('kpi-feedin-kwh').textContent = `${fmtInt(feedIn)} kWh eingespeist`;
+            document.getElementById('kpi-gridcost').textContent = fmtEur(gridCost);
+            document.getElementById('kpi-grid-kwh').textContent = `${fmtInt(grid)} kWh Netzbezug`;
+            document.getElementById('kpi-house').textContent = `${fmtNum(house)} kWh`;
+            document.getElementById('kpi-battery-kwh').textContent = `davon ${fmtInt(fromBattery)} kWh Batterie`;
+
+            const gridStyle = { color: 'rgba(148, 163, 184, 0.1)' };
+            const tickStyle = { color: '#94a3b8', font: { size: 11 } };
+            const legendStyle = { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } };
+
+            // 1. Gestapeltes Balkendiagramm: Erzeugung (Eigenverbrauch vs. Einspeisung)
+            destroyChart('prodStack');
+            charts.prodStack = new Chart(document.getElementById('chartProductionStack'), {
+                type: 'bar',
+                data: {
+                    labels: filtered.map(e => e.month),
+                    datasets: [
+                        { label: 'Eigenverbrauch', data: filtered.map(e => e.selfUse), backgroundColor: '#22c55e', borderRadius: 3 },
+                        { label: 'Einspeisung', data: filtered.map(e => e.feedIn), backgroundColor: '#d4af37', borderRadius: 3 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: legendStyle },
+                    scales: {
+                        x: { stacked: true, ticks: tickStyle, grid: { display: false } },
+                        y: { stacked: true, ticks: tickStyle, grid: gridStyle }
+                    }
+                }
+            });
+
+            // 2. Hausverbrauch-Deckung (Aus PV vs. Batterie vs. Netzbezug)
+            destroyChart('coverage');
+            charts.coverage = new Chart(document.getElementById('chartCoverage'), {
+                type: 'bar',
+                data: {
+                    labels: filtered.map(e => e.month),
+                    datasets: [
+                        { label: 'Aus PV', data: filtered.map(e => e.fromPV), backgroundColor: '#d4af37', borderRadius: 3 },
+                        { label: 'Aus Batterie', data: filtered.map(e => e.fromBattery), backgroundColor: '#22c55e', borderRadius: 3 },
+                        { label: 'Netzbezug', data: filtered.map(e => e.grid), backgroundColor: '#ef4444', borderRadius: 3 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: legendStyle },
+                    scales: {
+                        x: { stacked: true, ticks: tickStyle, grid: { display: false } },
+                        y: { stacked: true, ticks: tickStyle, grid: gridStyle }
+                    }
+                }
+            });
+
+            const yearlyMap = getYearlyAggregates();
+            const yearsList = Object.keys(yearlyMap).sort();
+
+            // 3. Jahresvergleich Energie
+            destroyChart('yearlyEnergy');
+            charts.yearlyEnergy = new Chart(document.getElementById('chartYearlyEnergy'), {
+                type: 'bar',
+                data: {
+                    labels: yearsList,
+                    datasets: [
+                        { label: 'Erzeugung', data: yearsList.map(y => yearlyMap[y].production), backgroundColor: '#d4af37', borderRadius: 4 },
+                        { label: 'Hausverbrauch', data: yearsList.map(y => yearlyMap[y].house), backgroundColor: '#38bdf8', borderRadius: 4 },
+                        { label: 'Netzbezug', data: yearsList.map(y => yearlyMap[y].grid), backgroundColor: '#ef4444', borderRadius: 4 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: legendStyle },
+                    scales: {
+                        x: { ticks: tickStyle, grid: { display: false } },
+                        y: { ticks: tickStyle, grid: gridStyle }
+                    }
+                }
+            });
+
+            // 4. Finanzielles Balkendiagramm
+            destroyChart('finance');
+            charts.finance = new Chart(document.getElementById('chartFinance'), {
+                type: 'bar',
+                data: {
+                    labels: yearsList,
+                    datasets: [
+                        { label: 'Eingesparte Kosten (€)', data: yearsList.map(y => yearlyMap[y].saved), backgroundColor: '#22c55e', borderRadius: 4 },
+                        { label: 'Einspeisevergütung (€)', data: yearsList.map(y => yearlyMap[y].earned), backgroundColor: '#d4af37', borderRadius: 4 },
+                        { label: 'Bezugskosten (€)', data: yearsList.map(y => yearlyMap[y].gridCost), backgroundColor: '#ef4444', borderRadius: 4 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: legendStyle },
+                    scales: {
+                        x: { ticks: tickStyle, grid: { display: false } },
+                        y: { ticks: tickStyle, grid: gridStyle }
+                    }
+                }
+            });
+        }
+
+        // ============================================================
+        // TABELLEN
+        // ============================================================
+        function renderEntriesTable() {
+            const year = document.getElementById('entriesYearFilter').value;
+            const sort = document.getElementById('entriesSort').value;
+            const search = document.getElementById('entriesSearch').value.trim().toLowerCase();
+
+            let rows = entries.filter(e => {
+                if (year !== 'ALL' && !e.month.startsWith(year)) return false;
+                if (search && !e.month.toLowerCase().includes(search)) return false;
+                return true;
+            });
+            rows.sort((a, b) => sort === 'desc' ? b.month.localeCompare(a.month) : a.month.localeCompare(b.month));
+
+            const tbody = document.getElementById('entriesTableBody');
+            const empty = document.getElementById('entriesEmpty');
+            if (rows.length === 0) { tbody.innerHTML = ''; empty.classList.remove('hidden'); return; }
+            empty.classList.add('hidden');
+
+            tbody.innerHTML = rows.map(r => `
+                <tr onclick="editEntry('${r.month}')" class="hover:bg-gold-muted/40 cursor-pointer transition">
+                    <td class="py-3 px-4 font-semibold text-white whitespace-nowrap">${r.month}</td>
+                    <td class="py-3 px-3 text-right text-gold-light font-medium">${fmtNum(r.production)}</td>
+                    <td class="py-3 px-3 text-right text-ok">${fmtNum(r.selfUse)}</td>
+                    <td class="py-3 px-3 text-right text-slate-300">${fmtNum(r.feedIn)}</td>
+                    <td class="py-3 px-3 text-right text-sky-300">${fmtNum(r.house)}</td>
+                    <td class="py-3 px-3 text-right text-bad">${fmtNum(r.grid)}</td>
+                    <td class="py-3 px-3 text-right text-bad">${fmtEur(r.gridCost)}</td>
+                    <td class="py-3 px-3 text-right text-slate-400">${fmtNum(r.fromPV)}</td>
+                    <td class="py-3 px-3 text-right text-slate-400">${fmtNum(r.fromBattery)}</td>
+                    <td class="py-3 px-3 text-right text-ok font-medium">${fmtEur(r.saved)}</td>
+                    <td class="py-3 px-3 text-right text-emerald-300">${fmtEur(r.earned)}</td>
+                    <td class="py-3 px-4 text-center whitespace-nowrap" onclick="event.stopPropagation()">
+                        <button onclick="editEntry('${r.month}')" title="Bearbeiten" class="px-2 py-1 rounded-lg bg-bgsurface hover:bg-gold/20 text-gold-light text-xs mr-1">✏️</button>
+                        <button onclick="deleteEntry('${r.month}')" title="Löschen" class="px-2 py-1 rounded-lg bg-bgsurface hover:bg-red-900/60 text-bad text-xs">🗑</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function renderYearlyTable() {
+            const map = getYearlyAggregates();
+            const years = Object.keys(map).sort();
+            const totals = { production: 0, selfUse: 0, feedIn: 0, house: 0, grid: 0, saved: 0, earned: 0, gridCost: 0 };
+
+            document.getElementById('yearlyTableBody').innerHTML = years.map(y => {
+                const r = map[y];
+                Object.keys(totals).forEach(k => totals[k] += r[k]);
+                const autarky = r.house > 0 ? (r.selfUse / r.house) * 100 : 0;
+                const evRate = r.production > 0 ? (r.selfUse / r.production) * 100 : 0;
+                const net = (r.saved + r.earned) - r.gridCost;
+                return `
+                    <tr class="hover:bg-bgbase/60 transition">
+                        <td class="py-3.5 px-4 font-bold text-gold-light">${y}</td>
+                        <td class="py-3.5 px-3 text-right">${fmtNum(r.production)}</td>
+                        <td class="py-3.5 px-3 text-right text-ok">${fmtNum(r.selfUse)}</td>
+                        <td class="py-3.5 px-3 text-right text-slate-300">${fmtPct(evRate)}</td>
+                        <td class="py-3.5 px-3 text-right">${fmtNum(r.feedIn)}</td>
+                        <td class="py-3.5 px-3 text-right text-sky-300">${fmtNum(r.house)}</td>
+                        <td class="py-3.5 px-3 text-right text-bad">${fmtNum(r.grid)}</td>
+                        <td class="py-3.5 px-3 text-right font-semibold text-gold-light">${fmtPct(autarky)}</td>
+                        <td class="py-3.5 px-3 text-right text-ok">${fmtEur(r.saved)}</td>
+                        <td class="py-3.5 px-3 text-right text-emerald-300">${fmtEur(r.earned)}</td>
+                        <td class="py-3.5 px-3 text-right text-bad">${fmtEur(r.gridCost)}</td>
+                        <td class="py-3.5 px-4 text-right font-bold ${net >= 0 ? 'text-ok' : 'text-bad'}">${fmtEur(net)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const totalAutarky = totals.house > 0 ? (totals.selfUse / totals.house) * 100 : 0;
+            const totalEvRate = totals.production > 0 ? (totals.selfUse / totals.production) * 100 : 0;
+            const totalNet = (totals.saved + totals.earned) - totals.gridCost;
+            document.getElementById('yearlyTableFoot').innerHTML = `
+                <tr>
+                    <td class="py-3.5 px-4 text-gold">Gesamtergebnis</td>
+                    <td class="py-3.5 px-3 text-right">${fmtNum(totals.production)}</td>
+                    <td class="py-3.5 px-3 text-right text-ok">${fmtNum(totals.selfUse)}</td>
+                    <td class="py-3.5 px-3 text-right">${fmtPct(totalEvRate)}</td>
+                    <td class="py-3.5 px-3 text-right">${fmtNum(totals.feedIn)}</td>
+                    <td class="py-3.5 px-3 text-right text-sky-300">${fmtNum(totals.house)}</td>
+                    <td class="py-3.5 px-3 text-right text-bad">${fmtNum(totals.grid)}</td>
+                    <td class="py-3.5 px-3 text-right text-gold-light">${fmtPct(totalAutarky)}</td>
+                    <td class="py-3.5 px-3 text-right text-ok">${fmtEur(totals.saved)}</td>
+                    <td class="py-3.5 px-3 text-right text-emerald-300">${fmtEur(totals.earned)}</td>
+                    <td class="py-3.5 px-3 text-right text-bad">${fmtEur(totals.gridCost)}</td>
+                    <td class="py-3.5 px-4 text-right ${totalNet >= 0 ? 'text-ok' : 'text-bad'}">${fmtEur(totalNet)}</td>
+                </tr>
+            `;
+        }
+
+        // ============================================================
+        // MODAL: ANLEGEN / BEARBEITEN / LÖSCHEN
+        // ============================================================
+        function openEntryModal() {
+            document.getElementById('entryForm').reset();
+            document.getElementById('editOriginalMonth').value = '';
+            document.getElementById('modalTitle').textContent = 'Neuen Monat anlegen';
+            document.getElementById('inpAutoCalc').checked = true;
+            document.getElementById('inpSaved').readOnly = true;
+
+            const now = new Date();
+            document.getElementById('inpMonth').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+            updateModalCalculations();
+
+            const modal = document.getElementById('entryModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeEntryModal() {
+            const modal = document.getElementById('entryModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function toggleAutoCalc() {
+            const auto = document.getElementById('inpAutoCalc').checked;
+            document.getElementById('inpSaved').readOnly = auto;
+            if (auto) updateModalCalculations();
+        }
+
+        function updateModalCalculations() {
+            const selfUse = parseFloat(document.getElementById('inpSelfUse').value) || 0;
+            const feedIn = parseFloat(document.getElementById('inpFeedIn').value) || 0;
+            const grid = parseFloat(document.getElementById('inpGrid').value) || 0;
+
+            document.getElementById('inpGridCost').value = (grid * settings.gridPrice).toFixed(2);
+            document.getElementById('inpEarned').value = (feedIn * settings.feedInTariff).toFixed(2);
+            if (document.getElementById('inpAutoCalc').checked) {
+                document.getElementById('inpSaved').value = (selfUse * settings.gridPrice).toFixed(2);
+            }
+        }
+
+        function editEntry(month) {
+            const r = entries.find(e => e.month === month);
+            if (!r) return;
+            openEntryModal();
+            document.getElementById('modalTitle').textContent = `Monat ${month} bearbeiten`;
+            document.getElementById('editOriginalMonth').value = month;
+            document.getElementById('inpMonth').value = r.month;
+            document.getElementById('inpProduction').value = r.production;
+            document.getElementById('inpSelfUse').value = r.selfUse;
+            document.getElementById('inpFeedIn').value = r.feedIn;
+            document.getElementById('inpHouse').value = r.house;
+            document.getElementById('inpGrid').value = r.grid;
+            document.getElementById('inpFromPV').value = r.fromPV;
+            document.getElementById('inpFromBattery').value = r.fromBattery;
+            document.getElementById('inpGridCost').value = r.gridCost;
+            document.getElementById('inpEarned').value = r.earned;
+            document.getElementById('inpSaved').value = r.saved;
+        }
+
+        async function saveEntry(event) {
+            event.preventDefault();
+            const originalMonth = document.getElementById('editOriginalMonth').value;
+            const month = document.getElementById('inpMonth').value;
+            const rec = {
+                month,
+                production: parseFloat(document.getElementById('inpProduction').value) || 0,
+                selfUse: parseFloat(document.getElementById('inpSelfUse').value) || 0,
+                feedIn: parseFloat(document.getElementById('inpFeedIn').value) || 0,
+                house: parseFloat(document.getElementById('inpHouse').value) || 0,
+                grid: parseFloat(document.getElementById('inpGrid').value) || 0,
+                fromPV: parseFloat(document.getElementById('inpFromPV').value) || 0,
+                fromBattery: parseFloat(document.getElementById('inpFromBattery').value) || 0,
+                gridCost: parseFloat(document.getElementById('inpGridCost').value) || 0,
+                earned: parseFloat(document.getElementById('inpEarned').value) || 0,
+                saved: parseFloat(document.getElementById('inpSaved').value) || 0
+            };
+
+            if (originalMonth && originalMonth !== month) {
+                entries = entries.filter(e => e.month !== originalMonth);
+                await deleteSingleFromSupabase(originalMonth);
+            }
+            const idx = entries.findIndex(e => e.month === month);
+            if (idx >= 0) entries[idx] = rec; else entries.push(rec);
+
+            localStorage.setItem(STORAGE_KEY_ISSAMPLE, 'false');
+            document.getElementById('sampleNotice').classList.add('hidden');
+            saveToStorage();
+            closeEntryModal();
+            refreshAll();
+            await upsertSingleToSupabase(rec);
+            showToast(`Monat ${month} gespeichert`);
+        }
+
+        async function deleteEntry(month) {
+            entries = entries.filter(e => e.month !== month);
+            saveToStorage();
+            refreshAll();
+            await deleteSingleFromSupabase(month);
+            showToast(`Monat ${month} gelöscht`);
+        }
+
+        // ============================================================
+        // EINSTELLUNGEN, IMPORT & EXPORT
+        // ============================================================
+        function saveSettings() {
+            const grid = parseFloat(document.getElementById('settingGridPrice').value);
+            const feed = parseFloat(document.getElementById('settingFeedIn').value);
+            if (isNaN(grid) || isNaN(feed) || grid < 0 || feed < 0) {
+                showToast('Bitte gültige Preise eingeben', 'error');
+                return;
+            }
+            settings = { gridPrice: grid, feedInTariff: feed };
+            localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+
+            if (document.getElementById('settingRecalcAll').checked) {
+                entries = entries.map(e => ({
+                    ...e,
+                    saved: +((Number(e.selfUse) || 0) * settings.gridPrice).toFixed(2),
+                    earned: +((Number(e.feedIn) || 0) * settings.feedInTariff).toFixed(2),
+                    gridCost: +((Number(e.grid) || 0) * settings.gridPrice).toFixed(2)
+                }));
+                saveToStorage();
+            }
+            updateSettingsUI();
+            refreshAll();
+            showToast('Strompreise gespeichert');
+        }
+
+        function handleFileImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const ext = file.name.split('.').pop().toLowerCase();
+
+            if (ext === 'json') {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const parsed = JSON.parse(e.target.result);
+                        if (Array.isArray(parsed)) entries = parsed;
+                        else if (Array.isArray(parsed.entries)) {
+                            entries = parsed.entries;
+                            if (parsed.settings) settings = { ...settings, ...parsed.settings };
+                        }
+                        finishImport(entries.length);
+                    } catch (err) {
+                        showToast('JSON-Datei ungültig', 'error');
+                    }
+                };
+                reader.readAsText(file);
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true });
+                    const sheetName = wb.SheetNames.find(n => n.toLowerCase().includes('eingab')) || wb.SheetNames[0];
+                    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+
+                    const parseNum = (val) => {
+                        if (typeof val === 'number') return val;
+                        if (!val) return 0;
+                        return parseFloat(String(val).replace(/[€kWh\s]/gi, '').replace(/\./g, '').replace(',', '.')) || 0;
+                    };
+                    const parseMonth = (val) => {
+                        if (!val) return null;
+                        if (val instanceof Date && !isNaN(val)) return `${val.getFullYear()}-${String(val.getMonth() + 1).padStart(2, '0')}`;
+                        const s = String(val).trim();
+                        if (/^\d{4}-\d{2}/.test(s)) return s.slice(0, 7);
+                        const m = s.match(/(\d{1,2})\.(\d{4})/);
+                        return m ? `${m[2]}-${m[1].padStart(2, '0')}` : null;
+                    };
+
+                    const imported = [];
+                    rows.forEach(row => {
+                        const keys = Object.keys(row);
+                        const findVal = (patterns) => {
+                            const k = keys.find(key => patterns.some(p => key.toLowerCase().includes(p)));
+                            return k ? row[k] : 0;
+                        };
+                        const month = parseMonth(findVal(['monat', 'datum', 'zeitraum', 'jahr']));
+                        if (!month) return;
+                        const production = parseNum(findVal(['erzeugung', 'pv-ertrag', 'produktion']));
+                        const selfUse = parseNum(findVal(['eigenverbrauch']));
+                        const feedIn = parseNum(findVal(['einspeisung']));
+                        const house = parseNum(findVal(['hausverbrauch', 'verbrauch']));
+                        const grid = parseNum(findVal(['netzbezug']));
+                        const fromPV = parseNum(findVal(['aus pv']));
+                        const fromBattery = parseNum(findVal(['batterie', 'speicher']));
+                        const savedRaw = parseNum(findVal(['eingespart', 'erspart']));
+                        const earnedRaw = parseNum(findVal(['verdient', 'vergütung', 'einnahmen']));
+                        const gridCostRaw = parseNum(findVal(['bezugskosten']));
+
+                        imported.push({
+                            month,
+                            production: +production.toFixed(2),
+                            selfUse: +selfUse.toFixed(2),
+                            feedIn: +feedIn.toFixed(2),
+                            house: +house.toFixed(2),
+                            grid: +grid.toFixed(2),
+                            fromPV: +fromPV.toFixed(2),
+                            fromBattery: +fromBattery.toFixed(2),
+                            saved: +(savedRaw || selfUse * settings.gridPrice).toFixed(2),
+                            earned: +(earnedRaw || feedIn * settings.feedInTariff).toFixed(2),
+                            gridCost: +(gridCostRaw || grid * settings.gridPrice).toFixed(2)
+                        });
+                    });
+
+                    if (imported.length === 0) { showToast('Keine gültigen Monatszeilen gefunden', 'error'); return; }
+                    entries = imported;
+                    finishImport(imported.length);
+                } catch (err) {
+                    showToast('Fehler beim Excel-Import', 'error');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+            event.target.value = '';
+        }
+
+        function finishImport(count) {
+            localStorage.setItem(STORAGE_KEY_ISSAMPLE, 'false');
+            document.getElementById('sampleNotice').classList.add('hidden');
+            saveToStorage();
+            updateSettingsUI();
+            refreshAll();
+            showToast(`${count} Monate erfolgreich importiert`);
+            switchTab('dashboard');
+        }
+
+        function exportJSON() {
+            downloadFile(JSON.stringify({ settings, entries }, null, 2), `pv-anlage-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+            showToast('JSON-Backup heruntergeladen');
+        }
+
+        function exportCSV() {
+            const header = ['Monat', 'Erzeugung', 'Eigenverbrauch', 'Einspeisung', 'Hausverbrauch', 'Netzbezug', 'Bezugskosten', 'Aus PV', 'Aus Batterie', 'Eingesparte Stromkosten', 'Verdientes Geld'];
+            const rows = entries.map(e => [e.month, e.production, e.selfUse, e.feedIn, e.house, e.grid, e.gridCost, e.fromPV, e.fromBattery, e.saved, e.earned].map(v => String(v).replace('.', ',')).join(';'));
+            downloadFile([header.join(';'), ...rows].join('\n'), `pv-anlage-export-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8;');
+            showToast('CSV-Datei exportiert');
+        }
+
+        function downloadFile(content, filename, type) {
+            const blob = new Blob([content], { type });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = filename;
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function resetToSampleData() {
+            entries = generateSampleData();
+            localStorage.setItem(STORAGE_KEY_ISSAMPLE, 'true');
+            document.getElementById('sampleNotice').classList.remove('hidden');
+            saveToStorage();
+            refreshAll();
+            showToast('Beispieldaten neu geladen');
+        }
+
+        function clearAllLocalData() {
+            entries = [];
+            localStorage.setItem(STORAGE_KEY_ISSAMPLE, 'false');
+            document.getElementById('sampleNotice').classList.add('hidden');
+            saveToStorage();
+            refreshAll();
+            showToast('Alle lokalen Daten gelöscht');
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
